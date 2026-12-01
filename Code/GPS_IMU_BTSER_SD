@@ -2,96 +2,272 @@
 #include <Wire.h>
 #include <Adafruit_ICM20948.h>
 #include <Adafruit_Sensor.h>
+#include <TinyGPSPlus.h>
+#include <SD.h>
+
+TinyGPSPlus gps;
+
+#define GPS_BAUDRATE 9600
+#define BT_BAUD 9600
+#define RXD2 0
+#define TXD2 1
 
 Adafruit_ICM20948 imu;
 
-// Target sampling interval:
-// 10,000 microseconds = 10 milliseconds = 100 Hz
-const uint32_t SAMPLE_INTERVAL_US = 10000;
+File dataFile;
+bool sdReady = false;
 
-uint32_t nextSampleTime = 0;
+const char* FILE_NAME = "LOCAL.CSV";
 
-void setup() {
+// ==========================================
+// DEAD RECKONING
+// ==========================================
 
-  // Start USB serial communication
-  Serial.begin(115200);
+double estimatedLatitude = 0.0;
+double estimatedLongitude = 0.0;
+double estimatedElevation = 0.0;
 
-  // Start I2C communication
-  Wire.begin();
-
-  Serial.println("IMU Test Starting");
-
-  // Initialize the ICM-20948
-  if (!imu.begin_I2C()) {
-
-    Serial.println("IMU not detected!");
-
-    while (1) {
-      delay(10);
-    }
-  }
-
-  Serial.println("IMU connected!");
-
-  // CSV column headings
-  Serial.println(
-    "Timestamp_us,"
-    "Accel_X,Accel_Y,Accel_Z,"
-    "Gyro_X,Gyro_Y,Gyro_Z,"
-    "Mag_X,Mag_Y,Mag_Z"
-  );
-
-  // Schedule the first sample
-  nextSampleTime = micros();
+// Dead reckoning function
+void updateDeadReckoning()
+{
+    // Dead reckoning calculations
 }
 
-void loop() {
+// ==========================================
+// SETUP
+// ==========================================
 
-  uint32_t currentTime = micros();
+void setup()
+{
+    Serial.begin(115200);
 
-  // Check whether it is time for another sample
-  if ((int32_t)(currentTime - nextSampleTime) >= 0) {
+    // GPS
+    Serial1.begin(GPS_BAUDRATE);
+    Serial4.begin(BT_BAUD);
 
-    // Schedule the next sample
-    nextSampleTime += SAMPLE_INTERVAL_US;
+    // IMU
+    Wire.begin();
 
-    // Record timestamp
-    uint32_t timestamp = micros();
+    if (!imu.begin_I2C())
+    {
+        Serial.println("IMU not detected!");
 
-    // Create sensor measurement variables
+        while (1)
+        {
+            delay(100);
+        }
+    }
+
+    Serial.println("System Ready");
+
+    // SD card
+    if (!SD.begin(BUILTIN_SDCARD))
+    {
+        Serial.println("SD card initialization failed!");
+        sdReady = false;
+    }
+    else
+    {
+        Serial.println("SD card initialized!");
+
+        dataFile = SD.open(FILE_NAME, FILE_WRITE);
+
+        if (dataFile)
+        {
+            sdReady = true;
+
+            if (dataFile.size() == 0)
+            {
+                dataFile.println(
+                    "Timestamp_ms,"
+                    "Latitude,Longitude,Altitude,Satellites,"
+                    "Accel_X,Accel_Y,Accel_Z,"
+                    "Gyro_X,Gyro_Y,Gyro_Z,"
+                    "Mag_X,Mag_Y,Mag_Z,"
+                    "Estimated_Latitude,"
+                    "Estimated_Longitude,"
+                    "Estimated_Elevation,"
+                    "Position_Source"
+                );
+
+                dataFile.flush();
+            }
+
+            Serial.println("CSV file ready!");
+        }
+        else
+        {
+            Serial.println("Could not open CSV file!");
+            sdReady = false;
+        }
+    }
+}
+
+// ==========================================
+// MAIN LOOP
+// ==========================================
+
+void loop()
+{
+    // Update GPS parser
+    while (Serial1.available())
+    {
+        gps.encode(Serial1.read());
+    }
+
+    // Read IMU
     sensors_event_t accel;
     sensors_event_t gyro;
     sensors_event_t temp;
     sensors_event_t mag;
 
-    // Retrieve all IMU measurements
-    imu.getEvent(&accel, &gyro, &temp, &mag);
+    imu.getEvent(
+        &accel,
+        &gyro,
+        &temp,
+        &mag
+    );
 
-    // Print timestamp
-    Serial.print(timestamp);
-    Serial.print(",");
+    // Dead reckoning
+    updateDeadReckoning();
 
-    // Acceleration (m/s^2)
-    Serial.print(accel.acceleration.x, 4);
-    Serial.print(",");
-    Serial.print(accel.acceleration.y, 4);
-    Serial.print(",");
-    Serial.print(accel.acceleration.z, 4);
-    Serial.print(",");
+    // Only send data if GPS has valid fix
+    if (gps.location.isValid())
+    {
+        // USB output
+        printSensorData(Serial, accel, gyro, mag);
 
-    // Angular velocity (rad/s)
-    Serial.print(gyro.gyro.x, 4);
-    Serial.print(",");
-    Serial.print(gyro.gyro.y, 4);
-    Serial.print(",");
-    Serial.print(gyro.gyro.z, 4);
-    Serial.print(",");
+        // Bluetooth output
+        printSensorData(Serial4, accel, gyro, mag);
 
-    // Magnetic field (microtesla)
-    Serial.print(mag.magnetic.x, 4);
-    Serial.print(",");
-    Serial.print(mag.magnetic.y, 4);
-    Serial.print(",");
-    Serial.println(mag.magnetic.z, 4);
-  }
+        // SD card output
+        if (sdReady)
+        {
+            writeSDData(accel, gyro, mag);
+        }
+
+        delay(2000);
+    }
+}
+
+// ==========================================
+// PRINT SENSOR DATA
+// ==========================================
+
+void printSensorData(
+    Print &output,
+    sensors_event_t &accel,
+    sensors_event_t &gyro,
+    sensors_event_t &mag
+)
+{
+    output.print(gps.location.lat(), 6);
+    output.print(",");
+
+    output.print(gps.location.lng(), 6);
+    output.print(",");
+
+    output.print(gps.altitude.meters());
+    output.print(",");
+
+    output.print(gps.satellites.value());
+    output.print(",");
+
+    output.print(accel.acceleration.x);
+    output.print(",");
+
+    output.print(accel.acceleration.y);
+    output.print(",");
+
+    output.print(accel.acceleration.z);
+    output.print(",");
+
+    output.print(gyro.gyro.x);
+    output.print(",");
+
+    output.print(gyro.gyro.y);
+    output.print(",");
+
+    output.print(gyro.gyro.z);
+    output.print(",");
+
+    output.print(mag.magnetic.x);
+    output.print(",");
+
+    output.print(mag.magnetic.y);
+    output.print(",");
+
+    output.println(mag.magnetic.z);
+}
+
+// ==========================================
+// WRITE DATA TO SD CARD
+// ==========================================
+
+void writeSDData(
+    sensors_event_t &accel,
+    sensors_event_t &gyro,
+    sensors_event_t &mag
+)
+{
+    dataFile.print(millis());
+    dataFile.print(",");
+
+    // GPS
+    dataFile.print(gps.location.lat(), 6);
+    dataFile.print(",");
+
+    dataFile.print(gps.location.lng(), 6);
+    dataFile.print(",");
+
+    dataFile.print(gps.altitude.meters());
+    dataFile.print(",");
+
+    dataFile.print(gps.satellites.value());
+    dataFile.print(",");
+
+    // ACCELERATION
+    dataFile.print(accel.acceleration.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(accel.acceleration.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(accel.acceleration.z, 4);
+    dataFile.print(",");
+
+    // GYROSCOPE
+    dataFile.print(gyro.gyro.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(gyro.gyro.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(gyro.gyro.z, 4);
+    dataFile.print(",");
+
+    // MAGNETOMETER
+    dataFile.print(mag.magnetic.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(mag.magnetic.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(mag.magnetic.z, 4);
+    dataFile.print(",");
+
+    // DEAD RECKONING
+    dataFile.print(estimatedLatitude, 6);
+    dataFile.print(",");
+
+    dataFile.print(estimatedLongitude, 6);
+    dataFile.print(",");
+
+    dataFile.print(estimatedElevation, 2);
+    dataFile.print(",");
+
+    // Position source
+    dataFile.println("GPS");
+
+    dataFile.flush();
 }
