@@ -1,0 +1,354 @@
+
+#include <Wire.h>
+#include <Adafruit_ICM20948.h>
+#include <Adafruit_Sensor.h>
+#include <TinyGPSPlus.h>
+#include <SD.h>
+
+TinyGPSPlus gps;
+
+#define GPS_BAUDRATE 9600
+#define BT_BAUD 9600
+#define RXD2 0
+#define TXD2 1
+
+Adafruit_ICM20948 imu;
+
+File dataFile;
+bool sdReady = false;
+
+const char* FILE_NAME = "LOCAL.CSV";
+
+double estimatedLatitude = 0.0;
+double estimatedLongitude = 0.0;
+double estimatedElevation = 0.0;
+
+double velocityX = 0.0;
+double velocityY = 0.0;
+double velocityZ = 0.0;
+
+unsigned long lastUpdateTime = 0;
+
+double refLatitude = 0.0;
+double refLongitude = 0.0;
+
+void updateDeadReckoning(sensors_event_t &accel) {
+    unsigned long now = micros();
+
+    if (lastUpdateTime == 0) {
+        lastUpdateTime = now;
+        return;
+    }
+
+    double dt = (now - lastUpdateTime) / 1000000.0;
+
+    lastUpdateTime = now;
+
+    double ax = accel.acceleration.x;
+    double ay = accel.acceleration.y;
+
+    // rough gravity removal
+    double az = accel.acceleration.z - 9.81;
+
+    velocityX += ax * dt;
+    velocityY += ay * dt;
+    velocityZ += az * dt;
+
+    double displacementX =
+        velocityX * dt;
+
+    double displacementY =
+        velocityY * dt;
+
+    double displacementZ =
+        velocityZ * dt;
+
+    double metersPerDegreeLat =
+        111111.0;
+
+    double metersPerDegreeLon =
+        111111.0 *
+        cos(radians(refLatitude));
+
+    estimatedLatitude +=
+        displacementY /
+        metersPerDegreeLat;
+
+    estimatedLongitude +=
+        displacementX /
+        metersPerDegreeLon;
+
+    estimatedElevation +=
+        displacementZ;
+}
+// ==========================================
+// SETUP
+// ==========================================
+
+void setup()
+{
+    Serial.begin(115200);
+
+    // GPS
+    Serial1.begin(GPS_BAUDRATE);
+    Serial4.begin(BT_BAUD);
+
+    // IMU
+    Wire.begin();
+
+    if (!imu.begin_I2C())
+    {
+        Serial.println("IMU not detected!");
+
+        while (1)
+        {
+            delay(100);
+        }
+    }
+
+    Serial.println("System Ready");
+
+    // SD card
+    if (!SD.begin(BUILTIN_SDCARD))
+    {
+        Serial.println("SD card initialization failed!");
+        sdReady = false;
+    }
+    else
+    {
+        Serial.println("SD card initialized!");
+
+        dataFile = SD.open(FILE_NAME, FILE_WRITE);
+
+        if (dataFile)
+        {
+            sdReady = true;
+
+            if (dataFile.size() == 0)
+            {
+                dataFile.println(
+                    "Timestamp_ms,"
+                    "Latitude,Longitude,Altitude,Satellites,"
+                    "Accel_X,Accel_Y,Accel_Z,"
+                    "Gyro_X,Gyro_Y,Gyro_Z,"
+                    "Mag_X,Mag_Y,Mag_Z,"
+                    "Estimated_Latitude,"
+                    "Estimated_Longitude,"
+                    "Estimated_Elevation,"
+                    "Position_Source"
+                );
+
+                dataFile.flush();
+            }
+
+            Serial.println("CSV file ready!");
+        }
+        else
+        {
+            Serial.println("Could not open CSV file!");
+            sdReady = false;
+        }
+    }
+}
+
+// ==========================================
+// MAIN LOOP
+// ==========================================
+
+void loop()
+{
+    // Update GPS parser
+    while (Serial1.available())
+    {
+        gps.encode(Serial1.read());
+    }
+
+    // Read IMU
+    sensors_event_t accel;
+    sensors_event_t gyro;
+    sensors_event_t temp;
+    sensors_event_t mag;
+
+    imu.getEvent(
+        &accel,
+        &gyro,
+        &temp,
+        &mag
+    );
+
+    bool usingGPS = gps.location.isValid();
+
+    updateDeadReckoning(accel);
+
+    if (usingGPS) {
+
+        // SD card output
+
+        estimatedLatitude = gps.location.lat();
+        estimatedLongitude = gps.location.lng();
+        estimatedElevation = gps.altitude.meters();
+
+        refLatitude = estimatedLatitude;
+        refLongitude = estimatedLongitude;
+        // reset velo when using GPS
+        velocityX = 0.0;
+        velocityY = 0.0;
+        velocityZ = 0.0;
+    }
+    // USB output
+    printSensorData(Serial, accel, gyro, mag);
+
+    // Bluetooth output
+    printSensorData(Serial4, accel, gyro, mag);
+    // SD card output
+    if (sdReady)
+        {
+            writeSDData(accel, gyro, mag);
+        }
+
+    delay(20);
+
+}
+
+// ==========================================
+// PRINT SENSOR DATA
+// ==========================================
+
+void printSensorData(
+    Print &output,
+    sensors_event_t &accel,
+    sensors_event_t &gyro,
+    sensors_event_t &mag
+)
+{
+    output.print(gps.location.lat(), 6);
+    output.print(",");
+
+    output.print(gps.location.lng(), 6);
+    output.print(",");
+
+    output.print(gps.altitude.meters());
+    output.print(",");
+
+    output.print(gps.satellites.value());
+    output.print(",");
+
+    output.print(accel.acceleration.x);
+    output.print(",");
+
+    output.print(accel.acceleration.y);
+    output.print(",");
+
+    output.print(accel.acceleration.z);
+    output.print(",");
+
+    output.print(gyro.gyro.x);
+    output.print(",");
+
+    output.print(gyro.gyro.y);
+    output.print(",");
+
+    output.print(gyro.gyro.z);
+    output.print(",");
+
+    output.print(mag.magnetic.x);
+    output.print(",");
+
+    output.print(mag.magnetic.y);
+    output.print(",");
+
+    output.print(mag.magnetic.z);
+
+    output.print(",");
+    output.print(estimatedLatitude, 6);
+
+    output.print(",");
+    output.print(estimatedLongitude, 6);
+
+    output.print(",");
+    output.print(estimatedElevation, 2);
+    
+    output.print(",");
+
+    if (gps.location.isValid()) {
+        output.println("GPS"); }
+    else {
+        output.println("DR"); }
+}
+
+// ==========================================
+// WRITE DATA TO SD CARD
+// ==========================================
+
+void writeSDData(
+    sensors_event_t &accel,
+    sensors_event_t &gyro,
+    sensors_event_t &mag
+)
+{
+    dataFile.print(millis());
+    dataFile.print(",");
+
+    // GPS
+    dataFile.print(gps.location.lat(), 6);
+    dataFile.print(",");
+
+    dataFile.print(gps.location.lng(), 6);
+    dataFile.print(",");
+
+    dataFile.print(gps.altitude.meters());
+    dataFile.print(",");
+
+    dataFile.print(gps.satellites.value());
+    dataFile.print(",");
+
+    // ACCELERATION
+    dataFile.print(accel.acceleration.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(accel.acceleration.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(accel.acceleration.z, 4);
+    dataFile.print(",");
+
+    // GYROSCOPE
+    dataFile.print(gyro.gyro.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(gyro.gyro.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(gyro.gyro.z, 4);
+    dataFile.print(",");
+
+    // MAGNETOMETER
+    dataFile.print(mag.magnetic.x, 4);
+    dataFile.print(",");
+
+    dataFile.print(mag.magnetic.y, 4);
+    dataFile.print(",");
+
+    dataFile.print(mag.magnetic.z, 4);
+    dataFile.print(",");
+
+    // DEAD RECKONING
+    dataFile.print(estimatedLatitude, 6);
+    dataFile.print(",");
+
+    dataFile.print(estimatedLongitude, 6);
+    dataFile.print(",");
+
+    dataFile.print(estimatedElevation, 2);
+    dataFile.print(",");
+
+    // Position source
+    if (gps.location.isValid()) {
+        dataFile.println("GPS");
+    }
+    else {
+        dataFile.println("DR");
+    }
+
+    dataFile.flush();
+}
