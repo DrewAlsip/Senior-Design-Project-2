@@ -50,6 +50,9 @@ void updateDeadReckoning(sensors_event_t &accel) {
     // rough gravity removal
     double az = accel.acceleration.z - 9.81;
 
+    if (abs(ax) < 0.30) ax = 0;
+    if (abs(ay) < 0.95) ay = 0;
+
     velocityX += ax * dt;
     velocityY += ay * dt;
     velocityZ += az * dt;
@@ -176,7 +179,9 @@ void loop()
         &mag
     );
 
-    bool usingGPS = gps.location.isValid();
+    bool usingGPS =
+    gps.location.isValid() &&
+    gps.location.age() < 5000;
 
     updateDeadReckoning(accel);
 
@@ -267,7 +272,7 @@ void printSensorData(
 
     output.print(",");
     output.print(estimatedElevation, 2);
-
+    
     output.print(",");
 
     bool usingGPS =
@@ -276,7 +281,7 @@ void printSensorData(
 
     if (usingGPS)
     {
-        output.println("GPS");
+        output.println("GPS"a);
     }
     else
     {
