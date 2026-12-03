@@ -165,101 +165,102 @@ class MainWindow(QWidget):
                     .strip()
                 )
 
-            # Nothing received
             if newest_line is None:
                 return
 
-            print(newest_line)  # Optional for debugging
+            print(newest_line)
 
             fields = newest_line.split(',')
 
             if len(fields) < 17:
+                print(f"Expected 17 fields, got {len(fields)}")
                 return
-            position_source = fields[16]
-            if position_source == "GPS":
-                self.latitude_label.setText(
-                    f"Latitude: {fields[0]}"
-                )
 
-                self.longitude_label.setText(
-                    f"Longitude: {fields[1]}"
-                )
+            # GPS Position
+            self.latitude_label.setText(
+                f"Latitude: {fields[0]}"
+            )
 
-                self.altitude_label.setText(
-                    f"Altitude: {fields[2]}"
-                )
-            else:
-                self.est_lat_label.setText(
-                    f"Estimated Lat: {fields[13]}"
-                )
+            self.longitude_label.setText(
+                f"Longitude: {fields[1]}"
+            )
 
-                self.est_lon_label.setText(
-                    f"Estimated Lon: {fields[14]}"
-                )
+            self.altitude_label.setText(
+                f"Altitude: {fields[2]}"
+            )
 
-                self.est_alt_label.setText(
-                    f"Estimated Alt: {fields[15]}"
-                )
+            # Satellites
+            self.satellites_label.setText(
+                f"Satellites: {fields[3]}"
+            )
 
-                self.satellites_label.setText(
-                    f"Satellites: {fields[3]}"
-                )
+            # Accelerometer
+            self.accel_x_label.setText(
+                f"Accel X: {fields[4]}"
+            )
 
-                self.accel_x_label.setText(
-                    f"Accel X: {fields[4]}"
-                )
+            self.accel_y_label.setText(
+                f"Accel Y: {fields[5]}"
+            )
 
-                self.accel_y_label.setText(
-                    f"Accel Y: {fields[5]}"
-                )
+            self.accel_z_label.setText(
+                f"Accel Z: {fields[6]}"
+            )
 
-                self.accel_z_label.setText(
-                    f"Accel Z: {fields[6]}"
-                )
+            # Gyroscope
+            self.gyro_x_label.setText(
+                f"Gyro X: {fields[7]}"
+            )
 
-                self.gyro_x_label.setText(
-                    f"Gyro X: {fields[7]}"
-                )
+            self.gyro_y_label.setText(
+                f"Gyro Y: {fields[8]}"
+            )
 
-                self.gyro_y_label.setText(
-                    f"Gyro Y: {fields[8]}"
-                )
+            self.gyro_z_label.setText(
+                f"Gyro Z: {fields[9]}"
+            )
 
-                self.gyro_z_label.setText(
-                    f"Gyro Z: {fields[9]}"
-                )
+            # Magnetometer
+            self.mag_x_label.setText(
+                f"Mag X: {fields[10]}"
+            )
 
-                self.mag_x_label.setText(
-                    f"Mag X: {fields[10]}"
-                )
+            self.mag_y_label.setText(
+                f"Mag Y: {fields[11]}"
+            )
 
-                self.mag_y_label.setText(
-                    f"Mag Y: {fields[11]}"
-                )
+            self.mag_z_label.setText(
+                f"Mag Z: {fields[12]}"
+            )
 
-                self.mag_z_label.setText(
-                    f"Mag Z: {fields[12]}"
-                )
+            # Dead Reckoning Estimate
+            self.est_lat_label.setText(
+                f"Estimated Lat: {fields[13]}"
+            )
 
-                self.position_source_label.setText(
-                    f"Position Source: {fields[16]}"
-                )
+            self.est_lon_label.setText(
+                f"Estimated Lon: {fields[14]}"
+            )
+
+            self.est_alt_label.setText(
+                f"Estimated Alt: {fields[15]}"
+            )
+
+            # Position Source
+                        # Position Source
+            position_source = fields[16].strip()
+
             if position_source == "GPS":
                 self.position_source_label.setText(
                     "Position Source: GPS"
                 )
-
             else:
-
                 self.position_source_label.setText(
-                    "Position Source: DEAD RECKONING"
+                    f"Position Source: {position_source}"
                 )
 
         except Exception as e:
-            self.status_label.setText(
-                f"Read Error: {e}"
-                )
-
+            print(f"Serial Read Error: {e}")
 app = QApplication(sys.argv)
 
 window = MainWindow()
