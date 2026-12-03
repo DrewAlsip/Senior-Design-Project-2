@@ -267,13 +267,21 @@ void printSensorData(
 
     output.print(",");
     output.print(estimatedElevation, 2);
-    
+
     output.print(",");
 
-    if (gps.location.isValid()) {
-        output.println("GPS"); }
-    else {
-        output.println("DR"); }
+    bool usingGPS =
+        gps.location.isValid() &&
+        gps.location.age() < 5000;
+
+    if (usingGPS)
+    {
+        output.println("GPS");
+    }
+    else
+    {
+        output.println("DR");
+    }
 }
 
 // ==========================================
@@ -289,7 +297,6 @@ void writeSDData(
     dataFile.print(millis());
     dataFile.print(",");
 
-    // GPS
     dataFile.print(gps.location.lat(), 6);
     dataFile.print(",");
 
@@ -302,7 +309,6 @@ void writeSDData(
     dataFile.print(gps.satellites.value());
     dataFile.print(",");
 
-    // ACCELERATION
     dataFile.print(accel.acceleration.x, 4);
     dataFile.print(",");
 
@@ -312,7 +318,6 @@ void writeSDData(
     dataFile.print(accel.acceleration.z, 4);
     dataFile.print(",");
 
-    // GYROSCOPE
     dataFile.print(gyro.gyro.x, 4);
     dataFile.print(",");
 
@@ -322,7 +327,6 @@ void writeSDData(
     dataFile.print(gyro.gyro.z, 4);
     dataFile.print(",");
 
-    // MAGNETOMETER
     dataFile.print(mag.magnetic.x, 4);
     dataFile.print(",");
 
@@ -332,7 +336,6 @@ void writeSDData(
     dataFile.print(mag.magnetic.z, 4);
     dataFile.print(",");
 
-    // DEAD RECKONING
     dataFile.print(estimatedLatitude, 6);
     dataFile.print(",");
 
@@ -342,11 +345,16 @@ void writeSDData(
     dataFile.print(estimatedElevation, 2);
     dataFile.print(",");
 
-    // Position source
-    if (gps.location.isValid()) {
+    bool usingGPS =
+        gps.location.isValid() &&
+        gps.location.age() < 5000;
+
+    if (usingGPS)
+    {
         dataFile.println("GPS");
     }
-    else {
+    else
+    {
         dataFile.println("DR");
     }
 
